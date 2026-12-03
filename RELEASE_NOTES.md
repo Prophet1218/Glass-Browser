@@ -1,4 +1,4 @@
-**Glass Browser 1.1.1** is a personal Android browser built on Chromium WebView. It has a Safari-inspired liquid glass interface.
+**Glass Browser 1.2.0** is a personal Android browser built on Chromium WebView. It has a Safari-inspired liquid glass interface.
 
 ### Interface
 - **Floating liquid glass search bar.** Real-time blur, edge refraction and an optional convex 3D look. A glow follows your finger, and the capsule stretches toward it.
@@ -34,7 +34,10 @@
 
 Requires Android 8.0 or newer. Some glass effects need Android 13 or newer.
 
-### What's new in 1.1.1
+### What's new in 1.2.0
+- The edge of the glass is no longer a flat white line: the light takes on the colour of the page behind it (like Kyant's glass). The "rim" setting still turns it on and off
+
+### 1.1.1
 - "Close all" closes every tab right away (no confirmation) and opens the start page; fixed a crash.
 
 ### 1.1.0

@@ -28,6 +28,7 @@ class LensEffect(private val target: View) {
     private val topTint = FloatArray(4)
     private val rim = FloatArray(4)
     private var rimWidth = 1f
+    private var rimAdd = 0f
     private var refrHeight = 1f
     private var refrAmount = 0f
     private var dispersion = 0f
@@ -166,6 +167,22 @@ class LensEffect(private val target: View) {
         }
     }
 
+    /**
+     * Edge light (like Kyant's glass): the light is ADDED to the picture under the rim, so the rim
+     * takes on the colour of the page behind it instead of being a flat white line.
+     * [strength] 0 = off.
+     */
+    fun setEdgeLight(strength: Float, widthPx: Float) {
+        val on = strength > 0f
+        val color = if (on) Color.argb((strength.coerceIn(0f, 1f) * 255).toInt(), 255, 255, 255) else 0
+        setRim(color, widthPx)
+        val add = if (on) 1f else 0f
+        if (rimAdd != add) {
+            rimAdd = add
+            dirty = true
+        }
+    }
+
     private fun set(a: FloatArray, l: Float, t: Float, r: Float, b: Float): Boolean {
         if (a[0] == l && a[1] == t && a[2] == r && a[3] == b) return false
         a[0] = l
@@ -195,6 +212,7 @@ class LensEffect(private val target: View) {
         shader.setFloatUniform("padColor", padColor)
         shader.setFloatUniform("rimColor", rim)
         shader.setFloatUniform("rimWidth", rimWidth)
+        shader.setFloatUniform("rimAdd", rimAdd)
         shader.setFloatUniform("convex", convex)
         shader.setFloatUniform("convexRefr", convexRefr)
         val main = RenderEffect.createRuntimeShaderEffect(shader, "content")
@@ -290,6 +308,7 @@ uniform float contentTop;
 uniform vec4 padColor;
 uniform vec4 rimColor;
 uniform float rimWidth;
+uniform float rimAdd;
 uniform float convex;
 uniform float convexRefr;
 
@@ -365,7 +384,17 @@ vec4 glass(vec2 c, vec4 rect, float radius, float d, float blur, float strength)
         col.r = blurAt(c - off * (1.0 + dispersion), blur).r;
         col.b = blurAt(c - off * (1.0 - dispersion), blur).b;
     }
-    if (rimColor.a > 0.0) {
+    if (rimColor.a > 0.0 && rimAdd > 0.5) {
+        // edge light: light from 45 degrees, the lit and the opposite side shine, the others less;
+        // a little more colour right at the rim, then the light is added on top
+        float e = clamp(1.0 + d / max(rimWidth, 0.5), 0.0, 1.0);
+        e = e * e;
+        float f = abs(dot(n, vec2(-0.7071, -0.7071)));
+        float a = e * (0.35 + 0.65 * f) * rimColor.a;
+        float lum = dot(col.rgb, vec3(0.213, 0.715, 0.072));
+        col.rgb = mix(vec3(lum), col.rgb, 1.0 + 0.6 * e * rimColor.a);
+        col.rgb = clamp(col.rgb + rimColor.rgb * a, 0.0, 1.0);
+    } else if (rimColor.a > 0.0) {
         col.rgb = col.rgb + (vec3(1.0) - col.rgb) * (0.07 * rimColor.a);
         float e = clamp(1.0 + d / max(rimWidth, 0.5), 0.0, 1.0);
         float a = e * e * rimColor.a;

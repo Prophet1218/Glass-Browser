@@ -519,7 +519,9 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     l.setParams(refH, refO * 0.6f, disp * 0.6f)
                 }
-                l.setRim(0, 1f)
+                // edge light that takes the colour of the page behind it (the "rim" setting)
+                if (prefs.getBoolean("glass_rim", true)) l.setEdgeLight(150f / 255f, 2.2f * d)
+                else l.setEdgeLight(0f, 1f)
                 // matt üvegnél nincs fénytörés: ott csak a fény- és árnyékhatás marad
                 l.setConvex(if (convexOn) 1f else 0f, if (convexOn && !frost) 1f else 0f)
                 lensActive = true
@@ -568,7 +570,9 @@ class MainActivity : AppCompatActivity() {
             it.setTint(tintAlpha, plate)
             it.setOverlay(overlay)
             it.setShade((glassShade * 255f).toInt())
-            it.setRim(rimOn)
+            // with the lens the rim is its coloured edge light; the skin leaves that edge clear
+            it.setRim(rimOn && !lensActive)
+            it.setEdgeInset(if (rimOn && lensActive) 2.2f * d else 0f)
             // a shader alatt csak finom ráerősítés (a dér réteg tompítja a shader fényeit),
             // shader nélkül (egyszerű üveg) a bőr adja a teljes domború hatást
             it.setConvex(if (!convexOn) 0f else if (lensActive) 0.5f else 1f)

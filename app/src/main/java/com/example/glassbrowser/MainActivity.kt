@@ -1907,6 +1907,17 @@ h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;
             askNotificationPermission()
             val ok = Downloads.start(applicationContext, url, userAgent, contentDisposition, mimetype)
             showCopyToast(if (ok) L.t("Letöltés elindult") else L.t("Ez a letöltés nem támogatott"))
+            // Ha a letöltés egy csak ezért nyílt (új ablakos link által kért) üres lapban indult,
+            // a lap bezárul, és visszajutunk oda, ahonnan a letöltést indítottuk.
+            val history = runCatching { wv.copyBackForwardList() }.getOrNull()
+            val empty = history == null || history.size == 0 ||
+                (history.size == 1 && history.currentItem?.url.let { it == null || it == url || it == "about:blank" })
+            if (empty && tab in tabs && (openers.containsKey(tab) || tabs.size > 1)) {
+                handler.post {
+                    if (tab !in tabs) return@post
+                    if (openers.containsKey(tab)) closePopupTab(tab) else closeTab(tab)
+                }
+            }
         }
         wv.onInsetChanged = { if (tab === activeTab) updateLens() }
         wv.onPull = { dist -> if (tab === activeTab) showPull(dist) }

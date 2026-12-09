@@ -43,6 +43,9 @@ class Tab(val webView: GlassWebView) {
     var maxScroll: Int = 0
     /** A lapcsoport neve ("" = nincs csoportban). Csak a normál lapoknál használjuk. */
     var group: String = ""
+    /** Átmeneti hálózati hibánál egyszer csendben újrapróbáljuk: melyik címet és mikor. */
+    var retryUrl: String = ""
+    var retryAt: Long = 0L
 }
 
 object Urls {

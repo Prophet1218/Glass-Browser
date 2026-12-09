@@ -161,6 +161,13 @@
             app:iconSpaceReserved="false"
             app:useSimpleSummaryProvider="true" />
 
+        <com.example.glassbrowser.GlassSwitchPreference
+            android:defaultValue="false"
+            android:key="dock_glass"
+            android:summary="A rögzített sáv is folyékony üveg: alatta látszik és megtörik az oldal."
+            android:title="Üveg a rögzített sávon"
+            app:iconSpaceReserved="false" />
+
         <ListPreference
             android:defaultValue="liquid"
             android:entries="@array/glass_mode_names"

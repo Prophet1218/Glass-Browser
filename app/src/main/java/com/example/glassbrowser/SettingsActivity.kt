@@ -389,24 +389,30 @@ class SettingsFragment : PreferenceFragmentCompat() {
             true
         }
 
-        // rögzített keresősávnál nincs üveg: a típusa ilyenkor nem állítható
-        fun updateGlassEnabled(style: String?) {
+        // rögzített keresősávnál csak akkor van üveg, ha az "Üveg a rögzített sávon" be van kapcsolva
+        val sp = PreferenceManager.getDefaultSharedPreferences(requireContext())
+        fun updateGlassEnabled(style: String?, dockGlass: Boolean) {
             val floating = style == null || style == "floating"
+            findPreference<SwitchPreference>("dock_glass")?.isVisible = !floating
             findPreference<ListPreference>("glass_mode")?.let { g ->
-                g.isEnabled = floating
-                if (floating) {
+                val on = floating || dockGlass
+                g.isEnabled = on
+                if (on) {
                     g.summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 } else {
                     g.summaryProvider = null
-                    g.summary = L.t("Rögzített keresősávnál az üveg ki van kapcsolva.")
+                    g.summary = L.t("Rögzített keresősávnál az üveg ki van kapcsolva.") + " " +
+                        L.t("Kapcsold be lent az „Üveg a rögzített sávon” beállítást.")
                 }
             }
         }
-        updateGlassEnabled(
-            PreferenceManager.getDefaultSharedPreferences(requireContext()).getString("bar_style", "floating")
-        )
+        updateGlassEnabled(sp.getString("bar_style", "floating"), sp.getBoolean("dock_glass", false))
         findPreference<ListPreference>("bar_style")?.setOnPreferenceChangeListener { _, v ->
-            updateGlassEnabled(v as? String)
+            updateGlassEnabled(v as? String, sp.getBoolean("dock_glass", false))
+            true
+        }
+        findPreference<SwitchPreference>("dock_glass")?.setOnPreferenceChangeListener { _, v ->
+            updateGlassEnabled(sp.getString("bar_style", "floating"), v as? Boolean ?: false)
             true
         }
 

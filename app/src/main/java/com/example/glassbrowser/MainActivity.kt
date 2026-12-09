@@ -40,6 +40,7 @@ import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -91,6 +92,9 @@ class MainActivity : AppCompatActivity() {
     private var barStyle = "floating"
     private val docked: Boolean get() = barStyle != "floating"
     private val dockTop: Boolean get() = barStyle == "top"
+    /** Rögzített sáv folyékony üveggel (beállítás); ilyenkor az oldal a sáv alá is befut. */
+    private var dockGlassPref = false
+    private val dockGlass: Boolean get() = docked && dockGlassPref && lensActive
     /** A rendszer navigációs sávjának magassága és az utolsó alsó betét (billentyűzettel). */
     private var navBottom = 0
     private var lastBottom = 0
@@ -482,8 +486,10 @@ class MainActivity : AppCompatActivity() {
             "top" -> "top"
             else -> "floating"
         }
-        // Rögzített (Chrome-szerű) sávnál nincs üveg: tömör felületek, mint a Chrome-ban.
-        val mode = if (docked) "off" else when (prefs.getString("glass_mode", "liquid")) {
+        // Rögzített (Chrome-szerű) sávnál alapból nincs üveg (tömör, mint a Chrome-ban),
+        // kivéve, ha az "Üveg a rögzített sávon" be van kapcsolva.
+        dockGlassPref = prefs.getBoolean("dock_glass", false)
+        val mode = if (docked && !dockGlassPref) "off" else when (prefs.getString("glass_mode", "liquid")) {
             "frost" -> "frost"
             "off" -> "off"
             else -> "liquid"
@@ -586,6 +592,11 @@ class MainActivity : AppCompatActivity() {
         dockSkin.setOverlay(overlay)
         dockSkin.setShade((glassShade * 255f).toInt())
         dockSkin.setRim(false)
+        dockSkin.setEdgeInset(0f)
+        dockSkin.setFrost(
+            if (!lensActive || glassClear()) Color.TRANSPARENT
+            else if (glassDark()) Color.argb(110, 22, 24, 30) else Color.argb(150, 250, 250, 252)
+        )
         applyBarStyle()
         if (!glassClear()) applyContentColor(!glassDark())
 
@@ -724,7 +735,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Az aktív WebView felső széle a képernyőn. */
     private fun webTop(): Int {
-        if (dockTop) return statusTop + dockHeight()
+        if (dockTop) return if (dockGlass) 0 else statusTop + dockHeight()
         activeWebView ?: return statusTop
         return if (flowLayout()) 0 else statusTop
     }
@@ -738,6 +749,7 @@ class MainActivity : AppCompatActivity() {
         val flow = flowLayout()
         val lp = wv.layoutParams as? FrameLayout.LayoutParams ?: return
         val margin = when {
+            dockTop && dockGlass -> 0
             dockTop -> statusTop + dockHeight()
             flow -> 0
             else -> statusTop
@@ -784,7 +796,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun topPadJs(): String {
-        val px = if (flowLayout()) (statusTop / resources.displayMetrics.density).toInt() else 0
+        val d0 = resources.displayMetrics.density
+        val px = when {
+            // felül rögzített üveg sáv: az oldal a sáv alatt kezdődik, görgetéskor alá fut
+            dockTop && dockGlass -> ((statusTop + dockHeight()) / d0).toInt()
+            flowLayout() -> (statusTop / d0).toInt()
+            else -> 0
+        }
         val bpx = bottomBarCss()
         return """(function(){var H=$px,B=$bpx;var d=document;if(!d.documentElement)return;
 var st=d.getElementById('__glass_top');
@@ -796,16 +814,20 @@ var done=false;
 if(e.__gbT!==undefined){done=true;if(e.__gbH!==H){if(H>0)e.style.setProperty('top',(e.__gbT+H)+'px','important');else{e.style.removeProperty('top');delete e.__gbT;}e.__gbH=H;}}
 else if(e.__gbP!==undefined){done=true;if(e.__gbH!==H){if(H>0)e.style.setProperty('padding-top',(e.__gbP+H)+'px','important');else{e.style.removeProperty('padding-top');delete e.__gbP;}e.__gbH=H;}}
 if(e.__gbBo!==undefined){if(e.__gbBB!==B){if(B>0)e.style.setProperty('bottom',(e.__gbBo+B)+'px','important');else{e.style.removeProperty('bottom');delete e.__gbBo;}e.__gbBB=B;}return;}
-if(done||(H<=0&&B<=0))return;
+if(e.__gbPb!==undefined){if(e.__gbBB!==B){if(B>0)e.style.setProperty('padding-bottom',(e.__gbPb+B)+'px','important');else{e.style.removeProperty('padding-bottom');delete e.__gbPb;}e.__gbBB=B;}return;}
+if((done&&e.__gbBc)||(H<=0&&B<=0))return;
 var cs=getComputedStyle(e);var pos=cs.position;if(pos!=='fixed'&&pos!=='sticky')return;
 var r=e.getBoundingClientRect();if(r.height<=0)return;
 var t=parseFloat(cs.top);var tall=r.height>=innerHeight*0.5;
 if(H>0&&!isNaN(t)&&t>=0&&t<4){
 if(!tall){e.__gbT=t;e.__gbH=H;e.style.setProperty('top',(t+H)+'px','important');
 if(r.width>=innerWidth*0.9&&r.top<H+innerHeight*0.2){e.__gbW=1;window.__gbHdrEls.push(e);}return;}
-if(pos==='fixed'){var pt=parseFloat(cs.paddingTop)||0;e.__gbP=pt;e.__gbH=H;e.style.setProperty('padding-top',(pt+H)+'px','important');return;}}
+if(pos==='fixed'){var pt=parseFloat(cs.paddingTop)||0;e.__gbP=pt;e.__gbH=H;e.style.setProperty('padding-top',(pt+H)+'px','important');}}
+e.__gbBc=1;
 var b=parseFloat(cs.bottom);
-if(B>0&&pos==='fixed'&&!isNaN(b)&&b>=0&&b<4&&r.height<innerHeight*0.6){e.__gbBo=b;e.__gbBB=B;e.style.setProperty('bottom',(b+B)+'px','important');}}
+if(B>0&&pos==='fixed'&&!isNaN(b)&&b>=-2&&b<4&&r.bottom>innerHeight-6){
+if(r.height<innerHeight*0.6){e.__gbBo=Math.max(0,b);e.__gbBB=B;e.style.setProperty('bottom',(Math.max(0,b)+B)+'px','important');}
+else{var pb=parseFloat(cs.paddingBottom)||0;e.__gbPb=pb;e.__gbBB=B;e.style.setProperty('box-sizing','border-box','important');e.style.setProperty('padding-bottom',(pb+B)+'px','important');}}}
 function full(){if(!d.body)return;var all=d.body.getElementsByTagName('*');for(var i=0;i<all.length;i++)chk(all[i]);}
 window.__gbHdrNow=function(){var L=window.__gbHdrEls;for(var i=0;i<L.length;i++){var e=L[i];if(!e.isConnected)continue;
 var r=e.getBoundingClientRect();if(r.height>0&&r.top<=H+2&&r.bottom>H+8){var c=getComputedStyle(e);if(c.visibility!=='hidden'&&c.opacity>0.5&&c.display!=='none')return 1;}}return 0;};
@@ -1687,6 +1709,34 @@ window.__gbObs.observe(d.documentElement,{childList:true,subtree:true,attributes
 
     private fun userAgentBase(): String = WebSettings.getDefaultUserAgent(this)
 
+    /** Saját hibaoldal (a WebView szürke "Webpage not available" oldala helyett), újrapróbálással. */
+    private fun errorPageHtml(url: String, desc: String): String {
+        fun esc(x: String) = x.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        val host = Urls.host(url)
+        val reason = when {
+            desc.contains("CONNECTION_RESET") || desc.contains("CONNECTION_CLOSED") || desc.contains("CONNECTION_REFUSED") ->
+                L.t("A kapcsolat megszakadt. Lehet, hogy az oldal épp nem elérhető, vagy a hálózatod (szolgáltató, wifi, VPN) letiltja.")
+            desc.contains("NAME_NOT_RESOLVED") -> L.t("Nem található ilyen webcím. Ellenőrizd a címet, vagy a telefon Privát DNS beállítását.")
+            desc.contains("TIMED_OUT") -> L.t("Az oldal túl sokáig nem válaszolt.")
+            desc.contains("INTERNET_DISCONNECTED") -> L.t("Nincs internetkapcsolat.")
+            desc.contains("CERT") || desc.contains("SSL") -> L.t("Az oldal biztonsági tanúsítványa hibás.")
+            else -> L.t("Az oldalt nem sikerült betölteni.")
+        }
+        val enc = Uri.encode(url)
+        val pad = bottomBarCss() + 24
+        val topPad = 40   // az állapotsor / felső sáv térközét a topPadJs adja hozzá
+        return """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>:root{color-scheme:light dark}body{margin:0;font-family:sans-serif;background:${if (night) "#121318" else "#f4f5f8"};color:${if (night) "#eceef3" else "#1b1d22"};
+padding:${topPad}px 26px ${pad}px;box-sizing:border-box;min-height:100vh;display:flex;flex-direction:column;justify-content:center}
+.ic{width:64px;height:64px;border-radius:20px;background:${if (night) "rgba(255,255,255,.08)" else "rgba(0,0,0,.05)"};display:flex;align-items:center;justify-content:center;font-size:32px;margin-bottom:22px}
+h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;margin:0 0 8px}.c{font-size:13px;opacity:.45;margin-top:4px;word-break:break-all}
+.b{display:flex;gap:10px;margin-top:26px;flex-wrap:wrap}a{flex:1;min-width:140px;text-align:center;text-decoration:none;padding:14px 18px;border-radius:999px;font-size:15px;font-weight:600}
+.p{background:#3d7bff;color:#fff}.s{background:${if (night) "rgba(255,255,255,.1)" else "rgba(0,0,0,.07)"};color:inherit}</style></head><body>
+<div class="ic">&#9888;&#65039;</div><h1>${esc(host)}</h1><p>${esc(reason)}</p><div class="c">${esc(desc)}</div>
+<div class="b"><a class="p" href="glass://retry?u=$enc">${esc(L.t("Újra"))}</a><a class="s" href="glass://external?u=$enc">${esc(L.t("Megnyitás másik böngészőben"))}</a></div>
+</body></html>"""
+    }
+
     /** A WebView alap UA-jából kivesszük a "wv" és "Version/x" jelzőket, így Chrome-nak látszik. */
     private fun mobileChromeUa(): String =
         userAgentBase().replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+\\s"), "")
@@ -1716,6 +1766,15 @@ window.__gbObs.observe(d.documentElement,{childList:true,subtree:true,attributes
             javaScriptCanOpenWindowsAutomatically = true
             setGeolocationEnabled(true)
             mediaPlaybackRequiresUserGesture = true
+        }
+        // Az "X-Requested-With: <csomagnév>" fejlécet nem küldjük: egyes oldalak tűzfala emiatt
+        // WebView-nak ismeri fel a böngészőt, és bontja a kapcsolatot vagy letilt.
+        try {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet())
+            }
+        } catch (e: Throwable) {
+            // nem támogatott
         }
         // az aktív lap renderelője kapja a legnagyobb prioritást
         wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
@@ -1879,6 +1938,22 @@ window.__gbObs.observe(d.documentElement,{childList:true,subtree:true,attributes
                         editTile(uri.lastPathSegment)
                         return true
                     }
+                    // hibaoldal: megnyitás másik böngészőben
+                    if (uri.host == "external") {
+                        val target = uri.getQueryParameter("u").orEmpty()
+                        if (target.isNotEmpty()) runCatching {
+                            startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(target)), L.t("Megnyitás ezzel")))
+                        }
+                        return true
+                    }
+                    if (uri.host == "retry") {
+                        val target = uri.getQueryParameter("u").orEmpty()
+                        if (target.isNotEmpty()) {
+                            tab.retryAt = 0L
+                            view?.loadUrl(target)
+                        }
+                        return true
+                    }
                     // a kezdőlap keresőmezője: a böngésző saját keresősávja nyílik meg
                     urlField.requestFocus()
                     WindowCompat.getInsetsController(window, urlField).show(WindowInsetsCompat.Type.ime())
@@ -1905,6 +1980,24 @@ window.__gbObs.observe(d.documentElement,{childList:true,subtree:true,attributes
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return null
+            }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                if (view == null || request == null || error == null || !request.isForMainFrame) return
+                val failed = request.url.toString()
+                if (!failed.startsWith("http")) return
+                val code = error.errorCode
+                val now = android.os.SystemClock.uptimeMillis()
+                // átmeneti hiba (megszakadt kapcsolat, időtúllépés, DNS): egyszer csendben újrapróbáljuk
+                val transient = code == ERROR_CONNECT || code == ERROR_TIMEOUT || code == ERROR_HOST_LOOKUP ||
+                    code == ERROR_UNKNOWN || code == ERROR_IO
+                if (transient && (tab.retryUrl != failed || now - tab.retryAt > 15000L)) {
+                    tab.retryUrl = failed
+                    tab.retryAt = now
+                    handler.postDelayed({ if (tabs.contains(tab)) view.loadUrl(failed) }, 900L)
+                    return
+                }
+                view.loadDataWithBaseURL(failed, errorPageHtml(failed, error.description?.toString().orEmpty()), "text/html", "utf-8", failed)
             }
 
             override fun onPageCommitVisible(view: WebView?, url: String?) {

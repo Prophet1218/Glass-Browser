@@ -1943,6 +1943,13 @@ h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;
                 val scheme = uri.scheme ?: return false
                 if (scheme == "http" || scheme == "https") {
                     // linkre koppintva: ha van hozzá telepített alkalmazás, abban nyílik meg
+                    // YouTube from a link shim (Messenger/Facebook "leaving" page redirects with
+                    // script, without a tap): still goes to Lucent, unless we are already on YouTube
+                    if (request.isForMainFrame && !tab.stayInBrowser && !isYouTubeHost(Uri.parse(tab.url).host) &&
+                        openYouTubeInLucent(uri.toString())) {
+                        if (view?.canGoBack() != true) closeTabAfterHandoff(tab)
+                        return true
+                    }
                     return request.isForMainFrame && !tab.stayInBrowser &&
                         (request.hasGesture() || request.isRedirect) && openInApp(uri)
                 }
@@ -7225,11 +7232,9 @@ h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;
      * Android's "open supported links", and instead of the official YouTube app.
      */
     private fun openYouTubeInLucent(url: String): Boolean {
-        val uri = try { Uri.parse(url) } catch (e: Exception) { return false }
+        val uri = try { Uri.parse(unwrapLinkShim(url)) } catch (e: Exception) { return false }
         val host = uri.host?.lowercase()?.removePrefix("www.")?.removePrefix("m.") ?: return false
-        val yt = host == "youtube.com" || host == "youtu.be" || host == "music.youtube.com" ||
-            host == "youtube-nocookie.com"
-        if (!yt) return false
+        if (!isYouTubeHost(host)) return false
         // the bare home page stays in the browser
         if (host != "youtu.be" && (uri.path.isNullOrEmpty() || uri.path == "/")) return false
         return try {
@@ -7241,6 +7246,37 @@ h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;
             true
         } catch (e: Exception) {
             false // Lucent is not installed
+        }
+    }
+
+    private fun isYouTubeHost(h: String?): Boolean {
+        val host = h?.lowercase()?.removePrefix("www.")?.removePrefix("m.") ?: return false
+        return host == "youtube.com" || host == "youtu.be" || host == "music.youtube.com" ||
+            host == "youtube-nocookie.com"
+    }
+
+    /**
+     * Messenger, Facebook, Instagram and Google wrap shared links in a redirect page
+     * (l.facebook.com/l.php?u=…, google.com/url?q=…): the real address is in the query.
+     */
+    private fun unwrapLinkShim(url: String): String {
+        val uri = try { Uri.parse(url) } catch (e: Exception) { return url }
+        val host = uri.host?.lowercase() ?: return url
+        val inner = when {
+            host == "l.facebook.com" || host == "lm.facebook.com" || host == "l.messenger.com" ||
+                host == "l.instagram.com" || host == "l.threads.net" -> uri.getQueryParameter("u")
+            (host == "www.google.com" || host == "google.com") && uri.path == "/url" ->
+                uri.getQueryParameter("q") ?: uri.getQueryParameter("url")
+            else -> null
+        }
+        return inner?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: url
+    }
+
+    /** The tab only existed to pass a link on to another app: close it again. */
+    private fun closeTabAfterHandoff(tab: Tab) {
+        handler.post {
+            val list = if (tab in privateTabs) privateTabs else normalTabs
+            if (list.size > 1 && tab in list) runCatching { closeTab(tab) }
         }
     }
 

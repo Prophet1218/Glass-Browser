@@ -1905,7 +1905,8 @@ h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;
         // letöltések: a rendszer letöltéskezelője tölti le a Letöltések mappába
         wv.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
             askNotificationPermission()
-            val ok = Downloads.start(applicationContext, url, userAgent, contentDisposition, mimetype)
+            val referer = wv.url?.takeIf { it.startsWith("http") && it != url } ?: openers[tab]?.webView?.url
+            val ok = Downloads.start(applicationContext, url, userAgent, contentDisposition, mimetype, referer)
             showCopyToast(if (ok) L.t("Letöltés elindult") else L.t("Ez a letöltés nem támogatott"))
             // Ha a letöltés egy csak ezért nyílt (új ablakos link által kért) üres lapban indult,
             // a lap bezárul, és visszajutunk oda, ahonnan a letöltést indítottuk.

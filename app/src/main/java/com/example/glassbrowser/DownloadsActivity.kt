@@ -62,15 +62,69 @@ object Downloads {
     private const val PREF = "my_download_ids"
 
     /** Letöltés indítása a Letöltések mappába. Igazat ad, ha sikerült elindítani. */
-    fun start(ctx: Context, url: String, userAgent: String?, contentDisposition: String?, mime: String?): Boolean {
+    /** Az utolsó indított letöltés (ugyanaz a cím pár másodpercen belül ne induljon el kétszer). */
+    private var lastUrl = ""
+    private var lastAt = 0L
+
+    /**
+     * Fájlnév a Content-Disposition fejlécből (filename* és filename), ennek híján a címből.
+     * Az URLUtil.guessFileName az első pontnál vágja le a nevet ("Pack_1.0.0.apk" → "Pack_1.bin"),
+     * ezért saját feldolgozás.
+     */
+    fun fileName(url: String, cd: String?, mime: String?): String {
+        var name: String? = null
+        if (!cd.isNullOrBlank()) {
+            // RFC 5987: filename*=UTF-8''n%C3%A9v.apk
+            Regex("""filename\*\s*=\s*([^']*)'[^']*'([^;]+)""", RegexOption.IGNORE_CASE).find(cd)?.let { m ->
+                name = runCatching {
+                    java.net.URLDecoder.decode(m.groupValues[2].trim().trim('"').replace("+", "%2B"),
+                        m.groupValues[1].ifBlank { "UTF-8" })
+                }.getOrNull()
+            }
+            if (name.isNullOrBlank()) {
+                Regex("""filename\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE).find(cd)?.let { name = it.groupValues[1] }
+            }
+            if (name.isNullOrBlank()) {
+                Regex("""filename\s*=\s*([^;]+)""", RegexOption.IGNORE_CASE).find(cd)?.let { name = it.groupValues[1].trim() }
+            }
+        }
+        if (name.isNullOrBlank()) {
+            val seg = Uri.parse(url).lastPathSegment
+            if (!seg.isNullOrBlank()) name = seg
+        }
+        var n = (name ?: "download").substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("""[\u0000-\u001f:*?"<>|]"""), "_").trim().trim('.')
+        if (n.isBlank()) n = "download"
+        if (n.length > 120) {
+            val ext = n.substringAfterLast('.', "")
+            n = n.take(110) + if (ext.isNotEmpty() && ext.length <= 8) ".$ext" else ""
+        }
+        // kiterjesztés csak akkor kerül rá a típusból, ha a névnek egyáltalán nincs
+        val ext = n.substringAfterLast('.', "")
+        if (ext.isEmpty() || ext.length > 8 || !ext.all { it.isLetterOrDigit() }) {
+            val fromMime = mime?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+                ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+            if (fromMime != null) n += ".$fromMime"
+        }
+        return n
+    }
+
+    fun start(ctx: Context, url: String, userAgent: String?, contentDisposition: String?, mime: String?, referer: String? = null): Boolean {
         if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        if (url == lastUrl && now - lastAt < 4000L) return true
+        lastUrl = url
+        lastAt = now
         return try {
-            val name = URLUtil.guessFileName(url, contentDisposition, mime)
+            val name = fileName(url, contentDisposition, mime)
             val req = DownloadManager.Request(Uri.parse(url))
             CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
             if (!userAgent.isNullOrBlank()) req.addRequestHeader("User-Agent", userAgent)
-            val type = mime?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
-                ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', ""))
+            // egyes letöltőoldalak csak a saját oldalukról indított letöltést engedik
+            if (!referer.isNullOrBlank() && referer.startsWith("http")) req.addRequestHeader("Referer", referer)
+            val byExt = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            // a fájl kiterjesztése a döntő (pl. .apk "application/octet-stream" típussal is telepíthető legyen)
+            val type = byExt ?: mime?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
             if (type != null) req.setMimeType(type)
             req.setTitle(name)
             // a rendszer kék letöltés-ikonja helyett a böngésző saját értesítése (DownloadNotifier)

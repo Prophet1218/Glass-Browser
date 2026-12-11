@@ -362,7 +362,10 @@ class MainActivity : AppCompatActivity() {
         })
 
         restoreTabs()
-        incomingUrl(intent)?.let { openNewTab(it, capture = false) }
+        incomingUrl(intent)?.let { url ->
+            // a YouTube link from another app (e.g. Messenger's in-app tabs) goes to Lucent
+            if (openYouTubeInLucent(url)) moveTaskToBack(true) else openNewTab(url, capture = false)
+        }
         applyAllSettings()
     }
 
@@ -2181,6 +2184,7 @@ h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;
      * Csak akkor sikerül, ha van ilyen telepített alkalmazás, és az nem böngésző.
      */
     private fun openInApp(uri: Uri): Boolean {
+        if (prefs.getBoolean("open_in_apps", true) && openYouTubeInLucent(uri.toString())) return true
         if (Build.VERSION.SDK_INT < 30 || !prefs.getBoolean("open_in_apps", true)) return false
         return try {
             val intent = Intent(Intent.ACTION_VIEW, uri)
@@ -7215,6 +7219,31 @@ h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;
 
     // ---------------------------------------------------------------- életciklus
 
+    /**
+     * YouTube links always go to Lucent (the user's own YouTube client) when it is installed –
+     * also when an app (Messenger, Facebook…) sends them straight to the browser, bypassing
+     * Android's "open supported links", and instead of the official YouTube app.
+     */
+    private fun openYouTubeInLucent(url: String): Boolean {
+        val uri = try { Uri.parse(url) } catch (e: Exception) { return false }
+        val host = uri.host?.lowercase()?.removePrefix("www.")?.removePrefix("m.") ?: return false
+        val yt = host == "youtube.com" || host == "youtu.be" || host == "music.youtube.com" ||
+            host == "youtube-nocookie.com"
+        if (!yt) return false
+        // the bare home page stays in the browser
+        if (host != "youtu.be" && (uri.path.isNullOrEmpty() || uri.path == "/")) return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, uri)
+                .setPackage(LUCENT)
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false // Lucent is not installed
+        }
+    }
+
     /** Másik alkalmazásból kapott link (vagy webes keresés szövege). */
     private fun incomingUrl(i: Intent?): String? {
         if (i == null) return null
@@ -7228,7 +7257,9 @@ h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        incomingUrl(intent)?.let { openNewTab(it) }
+        incomingUrl(intent)?.let { url ->
+            if (!openYouTubeInLucent(url)) openNewTab(url)
+        }
     }
 
     override fun onResume() {
@@ -8264,6 +8295,8 @@ h1{font-size:24px;margin:0 0 10px}p{font-size:16px;line-height:1.45;opacity:.75;
     }
 
     companion object {
+        /** Lucent, the user's own YouTube client. */
+        private const val LUCENT = "com.example.glasstube"
         const val START_URL = "file:///android_asset/start.html"
         const val DEFAULT_SEARCH = "https://www.google.com/search?q="
 

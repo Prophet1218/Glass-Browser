@@ -26,6 +26,10 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <queries>
+        <package android:name="com.example.glasstube" />
+    </queries>
+
     <application
         android:usesCleartextTraffic="true"
         android:allowBackup="true"
